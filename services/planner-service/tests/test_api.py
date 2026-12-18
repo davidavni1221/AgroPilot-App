@@ -1,9 +1,12 @@
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from clients import RegistryClient, WeatherClient
-from main import app, get_registry, get_weather
+from main import app, get_registry, get_weather, http_error_handler
 
 BELL_PEPPER = {"id": "bell-pepper", "name": "Bell pepper", "kc_ini": 0.6, "kc_mid": 1.05, "kc_end": 0.9,
                "l_ini": 30, "l_dev": 35, "l_mid": 40, "l_late": 20, "root_depth_m": 0.5}
@@ -155,3 +158,50 @@ def test_health_and_unknown_route():
     client = make_client()
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/nope").json()["code"] == "NOT_FOUND"
+
+
+def test_a_plot_planted_after_the_forecast_is_422():
+    # The forecast starts 2026-08-20; a crop planted in September has no growth stage yet.
+    late = {**PLOT, "planting_date": "2026-09-01"}
+
+    def registry(request):
+        answer = late if request.url.path == "/v1/plots/p1" else ROUTES.get(request.url.path)
+        return httpx.Response(200, json=answer)
+
+    response = make_client(registry=registry).get("/v1/plots/p1/plan")
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "VALIDATION"
+    assert response.json()["detail"] == "Cannot plan this plot: the crop is not planted yet"
+
+
+def test_post_on_a_get_route_is_405_validation():
+    response = make_client().post("/health")
+    assert response.status_code == 405 and response.json()["code"] == "VALIDATION"
+
+
+def test_other_http_errors_keep_their_status_and_detail():
+    response = http_error_handler(None, StarletteHTTPException(400, "bad header"))
+    assert response.status_code == 400
+    assert json.loads(response.body) == {
+        "type": "about:blank", "title": "Error", "status": 400, "detail": "bad header", "code": "VALIDATION",
+    }
+
+
+def test_startup_wires_both_clients_from_the_settings(monkeypatch):
+    # No override: the real lifespan builds the clients. Their transport is faked, so nothing leaves the process.
+    hosts = []
+
+    def upstream(request):
+        hosts.append(request.url.host)
+        if request.url.host == "weather.test":
+            return httpx.Response(200, json=forecast_body(days=int(request.url.params["days"])))
+        return httpx.Response(200, json=ROUTES[request.url.path])
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(upstream), **kw))
+    with TestClient(app) as client:
+        response = client.get("/v1/plots/p1/plan?days=2")
+    assert response.status_code == 200
+    assert [d["run_minutes"] for d in response.json()["days"]] == [68.0, 68.0]
+    assert set(hosts) == {"registry.test", "weather.test"}  # REGISTRY_URL and WEATHER_URL from the settings
