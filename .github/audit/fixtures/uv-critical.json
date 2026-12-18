@@ -1,0 +1,54 @@
+{
+  "schema": {
+    "version": "preview"
+  },
+  "summary": {
+    "audited_packages": 8,
+    "vulnerabilities": 2,
+    "adverse_statuses": 0
+  },
+  "vulnerabilities": [
+    {
+      "dependency": {
+        "name": "pillow",
+        "version": "9.0.0"
+      },
+      "id": "GHSA-8vj2-vxx3-667w",
+      "display_id": "PYSEC-2022-10",
+      "aliases": [
+        "BIT-pillow-2022-22817",
+        "CVE-2022-22817",
+        "PYSEC-2022-10"
+      ],
+      "summary": "Arbitrary expression injection in Pillow",
+      "description": "`PIL.ImageMath.eval` in Pillow before 9.0.0 allows evaluation of arbitrary expressions, such as ones that use the Python exec method `ImageMath.eval(\"exec(exit())\")`.\n\nWhile Pillow 9.0.0 restricted to",
+      "link": "https://nvd.nist.gov/vuln/detail/CVE-2022-22817",
+      "fix_versions": [
+        "9.0.1"
+      ],
+      "published": "2022-01-12T20:07:33Z",
+      "modified": "2024-10-14T18:26:08.636369Z"
+    },
+    {
+      "dependency": {
+        "name": "pillow",
+        "version": "9.0.0"
+      },
+      "id": "GHSA-22hg-r758-rrw9",
+      "display_id": "GHSA-22hg-r758-rrw9",
+      "aliases": [
+        "BIT-pillow-2026-112390",
+        "CVE-2026-112390"
+      ],
+      "summary": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF",
+      "description": "```\n============================================================================\nInfinite loop in MIC n_frames when the embedded TIFF has 3+ IFDs\nLocation: src/PIL/MicImagePlugin.py:86  in MicImageFil",
+      "link": "https://nvd.nist.gov/vuln/detail/CVE-2026-112390",
+      "fix_versions": [
+        "13.0.0"
+      ],
+      "published": "2026-10-21T20:39:49Z",
+      "modified": "2026-10-26T08:56:03.565713059Z"
+    }
+  ],
+  "adverse_statuses": []
+}

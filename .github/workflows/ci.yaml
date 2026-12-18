@@ -32,11 +32,16 @@ jobs:
           name: coverage-${{ matrix.service }}
           path: services/${{ matrix.service }}/htmlcov/
 
-  audit:
+  # uv audit fails on any advisory and has no severity switch; the gate fails only on critical.
+  audit-python:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [registry-service, weather-service, planner-service]
     defaults:
       run:
-        working-directory: services/registry-service
+        working-directory: services/${{ matrix.service }}
 
     steps:
       - uses: actions/checkout@v7
@@ -44,5 +49,42 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
 
-      - name: Audit dependencies
-        run: uv audit --locked --preview-features audit-command
+      - name: Audit dependencies, fail only on critical
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          uv audit --locked --preview-features audit-command,json-output --output-format json > audit.json || true
+          python3 ../../.github/audit/uv_audit_gate.py audit.json
+
+  audit-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Audit dependencies, fail only on critical
+        run: |
+          npm audit --json > audit.json || true
+          node ../../.github/audit/npm_audit_gate.mjs audit.json
+
+  # Proves the threshold while the real lockfiles are clean. The fixtures are reports, not packages.
+  audit-gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .github/audit
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: A critical finding fails the gate, a high one passes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if python3 uv_audit_gate.py fixtures/uv-critical.json; then echo "uv gate passed a critical finding"; exit 1; fi
+          python3 uv_audit_gate.py fixtures/uv-high.json
+          if node npm_audit_gate.mjs fixtures/npm-critical.json; then echo "npm gate passed a critical finding"; exit 1; fi
+          node npm_audit_gate.mjs fixtures/npm-high.json
