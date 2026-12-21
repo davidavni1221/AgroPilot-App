@@ -11,6 +11,7 @@ import database
 from config import Settings
 from main import app
 from seed_postgres import seed
+from tables import metadata
 
 SERVICE_DIR = Path(__file__).resolve().parent.parent
 SEED_SCRIPT = SERVICE_DIR / "seed_registry.sh"
@@ -64,3 +65,22 @@ def client(request, monkeypatch):
         seed(url)
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def session(request, monkeypatch):
+    """A connection to a fresh database with every table and no rows, for tests that skip HTTP."""
+    if request.param == "sqlite":
+        # Built by seed_registry.sh and emptied: the real SQLite schema, with UNIQUE (farm_id, name), which tables.py lacks.
+        request.getfixturevalue("db_path")
+        with database.engine().begin() as connection:
+            for table in reversed(metadata.sorted_tables):
+                connection.execute(table.delete())
+    else:
+        monkeypatch.setenv("DATABASE_URL", require_test_database_url())
+        metadata.drop_all(database.engine())
+        metadata.create_all(database.engine())
+    with database.engine().connect() as connection:
+        yield connection
+    if request.param == "postgres":
+        metadata.drop_all(database.engine())

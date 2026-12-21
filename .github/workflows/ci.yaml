@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [registry-service, weather-service, planner-service]
+        service: [weather-service, planner-service]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -31,6 +31,48 @@ jobs:
         with:
           name: coverage-${{ matrix.service }}
           path: services/${{ matrix.service }}/htmlcov/
+
+  # SQLite is what developers use, PostgreSQL is what production uses.
+  registry-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: ${{ matrix.database == 'postgres' && 'postgres:17' || '' }}  # an empty image starts nothing
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: registry_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d registry_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: services/registry-service
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      # Without TEST_DATABASE_URL the PostgreSQL tests are skipped. With it they share one database, so they run one at a time.
+      - name: Run tests with coverage
+        env:
+          TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://postgres:test@127.0.0.1:5432/registry_test' || '' }}
+        run: uv run pytest -n ${{ matrix.database == 'postgres' && '0' || 'auto' }} --cov --cov-report=term --cov-report=html
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-registry-service-${{ matrix.database }}
+          path: services/registry-service/htmlcov/
 
   # The grower's path in a real browser, against the real stack. Only Open-Meteo is faked; no AWS.
   ui-tests:
