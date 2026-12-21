@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from moto import mock_aws
 
 import database
 from config import Settings
@@ -29,6 +30,18 @@ def require_test_database_url() -> str:
 def ignore_env_file(monkeypatch):
     """A developer's .env (DATABASE_URL for the real database) must never reach the tests."""
     monkeypatch.setitem(Settings.model_config, "env_file", None)
+
+
+@pytest.fixture(autouse=True)
+def fake_aws(monkeypatch):
+    """Every test runs against moto's in-memory AWS, never the real bucket, even with ~/.aws/credentials on a laptop."""
+    for name in [n for n in os.environ if n.startswith("AWS_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", os.devnull)
+    monkeypatch.setenv("AWS_CONFIG_FILE", os.devnull)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    with mock_aws():
+        yield
 
 
 @pytest.fixture

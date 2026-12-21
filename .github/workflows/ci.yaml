@@ -1,0 +1,125 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [registry-service, weather-service, planner-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Run tests with coverage
+        run: uv run pytest -n auto --cov --cov-report=term --cov-report=html
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.service }}
+          path: services/${{ matrix.service }}/htmlcov/
+
+  # The grower's path in a real browser, against the real stack. Only Open-Meteo is faked; no AWS.
+  ui-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: services/frontend/package-lock.json
+
+      - name: Install packages and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: services/frontend/playwright-report/
+
+  # uv audit fails on any advisory and has no severity switch; the gate fails only on critical.
+  audit-python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [registry-service, weather-service, planner-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Audit dependencies, fail only on critical
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          uv audit --locked --preview-features audit-command,json-output --output-format json > audit.json || true
+          python3 ../../.github/audit/uv_audit_gate.py audit.json
+
+  audit-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Audit dependencies, fail only on critical
+        run: |
+          npm audit --json > audit.json || true
+          node ../../.github/audit/npm_audit_gate.mjs audit.json
+
+  # Proves the threshold while the real lockfiles are clean. The fixtures are reports, not packages.
+  audit-gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .github/audit
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: A critical finding fails the gate, a high one passes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if python3 uv_audit_gate.py fixtures/uv-critical.json; then echo "uv gate passed a critical finding"; exit 1; fi
+          python3 uv_audit_gate.py fixtures/uv-high.json
+          if node npm_audit_gate.mjs fixtures/npm-critical.json; then echo "npm gate passed a critical finding"; exit 1; fi
+          node npm_audit_gate.mjs fixtures/npm-high.json

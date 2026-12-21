@@ -138,3 +138,11 @@ async def test_zero_retries_means_one_attempt():
     with pytest.raises(ForecastUnavailable):
         await service.get(31.25, 34.79, 7)
     assert len(provider.calls) == 1
+
+
+async def test_a_fetched_week_that_still_has_no_answer_is_unavailable(monkeypatch):
+    # _fetch already checks a full week from today, so this guard only fires if _answer and _fetch disagree.
+    service, _ = make(FakeProvider(week(TODAY)))
+    monkeypatch.setattr(service, "_answer", lambda *args, **kwargs: None)
+    with pytest.raises(ForecastUnavailable):
+        await service.get(31.25, 34.79, 7)

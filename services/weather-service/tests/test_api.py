@@ -1,9 +1,13 @@
+import json
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from forecast import ForecastService
 from helpers import FAIL, NOON, TODAY, Clock, FakeProvider, week
-from main import app, get_service
+from main import app, get_service, http_error_handler
 
 
 def make_client(provider):
@@ -86,3 +90,35 @@ def test_health_and_unknown_route():
     assert client.get("/health").json() == {"status": "ok"}
     response = client.get("/nope")
     assert response.status_code == 404 and response.json()["code"] == "NOT_FOUND"
+
+
+def test_post_on_a_get_route_is_405_validation():
+    response = make_client(FakeProvider(week(TODAY))).post("/health")
+    assert response.status_code == 405
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "VALIDATION"
+
+
+def test_other_http_errors_keep_their_status_and_detail():
+    response = http_error_handler(None, StarletteHTTPException(400, "bad header"))
+    assert response.status_code == 400
+    assert json.loads(response.body) == {
+        "type": "about:blank", "title": "Error", "status": 400, "detail": "bad header", "code": "VALIDATION",
+    }
+
+
+def test_startup_wires_the_provider_from_the_settings(monkeypatch):
+    # No override: the real lifespan builds the service. The provider URL is faked, so nothing leaves the process.
+    requests = []
+
+    def provider_down(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(provider_down), **kw))
+    with TestClient(app) as client:
+        response = client.get("/v1/forecast?lat=31.25&lon=34.79&days=7")
+    assert response.status_code == 503 and response.json()["code"] == "UNAVAILABLE"
+    assert len(requests) == 3  # PROVIDER_RETRIES=2: one call and two retries
+    assert all(str(r.url).startswith("http://provider.test/v1/forecast?") for r in requests)
