@@ -50,7 +50,7 @@ def test_id_columns_use_c_collation(url):
             "SELECT table_name, column_name, collation_name FROM information_schema.columns "
             "WHERE table_schema = 'public' AND (column_name = 'id' OR column_name LIKE '%\\_id')"
         ).fetchall()
-    assert len(rows) == 9  # 5 id columns + 4 *_id columns in plots
+    assert len(rows) == 10  # 5 id columns, 4 *_id columns in plots and plot_photos.plot_id
     assert [r for r in rows if r[2] != "C"] == []
 
 

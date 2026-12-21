@@ -195,6 +195,7 @@ Every route is still under 100 ms. The big lists grow with the response size: th
 ## Layout
 
 - `main.py`: routes, validation rules, and error handling.
+- `repository.py`: every query on the tables. The routes call it and never build SQL themselves.
 - `models.py`: request and response shapes.
 - `config.py`: settings (`DATABASE_URL`), read with pydantic-settings and checked at startup.
 - `tables.py`: the table definitions, shared by SQLite and PostgreSQL (SQLAlchemy Core).
