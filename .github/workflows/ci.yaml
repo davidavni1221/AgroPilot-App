@@ -32,6 +32,41 @@ jobs:
           name: coverage-${{ matrix.service }}
           path: services/${{ matrix.service }}/htmlcov/
 
+  # The grower's path in a real browser, against the real stack. Only Open-Meteo is faked; no AWS.
+  ui-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: services/frontend/package-lock.json
+
+      - name: Install packages and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: services/frontend/playwright-report/
+
   # uv audit fails on any advisory and has no severity switch; the gate fails only on critical.
   audit-python:
     runs-on: ubuntu-latest
