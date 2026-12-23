@@ -74,6 +74,45 @@ jobs:
           name: coverage-registry-service-${{ matrix.database }}
           path: services/registry-service/htmlcov/
 
+  # Builds the image and starts it on every pull request. Only a push to main publishes it to Docker Hub.
+  registry-image:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: registry-service:${{ github.sha }}
+    defaults:
+      run:
+        working-directory: services/registry-service
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t "$IMAGE" .
+
+      - name: Run it in the background
+        run: docker run -d --name registry -p 8000:8000 "$IMAGE"
+
+      - name: Wait up to 30 seconds for /health
+        run: |
+          deadline=$((SECONDS + 30))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if curl -fsS -m 2 http://127.0.0.1:8000/health; then exit 0; fi
+            sleep 1
+          done
+          echo "/health did not answer within 30 seconds"
+          docker logs registry
+          exit 1
+
+      - name: Push to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker tag "$IMAGE" "$DOCKERHUB_USERNAME/$IMAGE"
+          docker push "$DOCKERHUB_USERNAME/$IMAGE"
+
   # The grower's path in a real browser, against the real stack. Only Open-Meteo is faked; no AWS.
   ui-tests:
     runs-on: ubuntu-latest

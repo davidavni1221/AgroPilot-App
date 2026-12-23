@@ -1,5 +1,7 @@
 // All calls to the backend services live in src/lib. They run on the server only: the browser never calls a service.
 
+import { connection } from "next/server";
+
 export type ServiceName = "registry" | "weather" | "planner";
 
 const ENV_NAMES: Record<ServiceName, string> = {
@@ -56,6 +58,8 @@ async function requestJson<T>(
   path: string,
   init?: { method: "POST" | "PATCH" | "DELETE"; body?: unknown },
 ): Promise<Result<T>> {
+  // The addresses are only known at run time. Without this, a build without them freezes "is not set" into the home page.
+  await connection();
   const base = process.env[ENV_NAMES[service]];
   if (!base) {
     return fail(service, "config", `${ENV_NAMES[service]} is not set. Copy .env.example to .env.local.`);
