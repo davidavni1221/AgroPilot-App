@@ -1,0 +1,6 @@
+# Laptop only: compose reads this file automatically next to compose.yaml. Never copy it to EC2,
+# where boto3 gets its credentials from the instance role.
+services:
+  registry:
+    volumes:
+      - ~/.aws:/root/.aws:ro
