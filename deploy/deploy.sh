@@ -48,39 +48,14 @@ ENV
 # 3. Pull before anything stops: a missing image fails here, while the old version still runs.
 sudo docker compose pull --quiet
 
-# 4. Once only: move from systemd and the hand-made "postgres" container to Compose.
-#    Delete this step after the first successful deploy. The pgdata volume is never removed.
-if sudo docker container inspect postgres >/dev/null 2>&1; then
-  sudo docker start postgres
-  for _ in $(seq 1 30); do
-    sudo docker exec postgres pg_isready -h 127.0.0.1 -U registry -d registry && break
-    sleep 1
-  done
-  backup="$HOME/registry-before-compose-$(date +%Y%m%d-%H%M%S).dump"
-  sudo docker exec postgres pg_dump -U registry -Fc registry > "$backup"
-  echo "Database backup: $backup"
-
-  for unit in frontend planner weather registry; do
-    if [ -f "/etc/systemd/system/$unit.service" ]; then
-      sudo systemctl disable --now "$unit.service"
-      sudo rm "/etc/systemd/system/$unit.service"
-    fi
-  done
-  sudo systemctl daemon-reload
-
-  # Two PostgreSQL servers on one volume corrupt it, so the old one goes before Compose starts.
-  sudo docker stop -t 60 postgres
-  sudo docker rm postgres
-fi
-
-# 5. Start. --wait fails when a service crashes or never becomes healthy, and that turns the job red.
+# 4. Start. --wait fails when a service crashes or never becomes healthy, and that turns the job red.
 if ! sudo docker compose up -d --wait --wait-timeout 120; then
   sudo docker compose ps -a
   sudo docker compose logs --tail 50
   exit 1
 fi
 
-# 6. Seed only an empty database (seeding drops the tables).
+# 5. Seed only an empty database (seeding drops the tables).
 if [ -z "$(sudo docker compose exec -T db psql -U registry -d registry -tAc "SELECT to_regclass('public.plots')")" ]; then
   sudo docker compose exec -T registry python seed_postgres.py
 fi
@@ -88,5 +63,5 @@ fi
 sudo docker compose exec -T registry python -c \
   "import database, tables; from sqlalchemy import create_engine; tables.metadata.create_all(create_engine(database.driver_url(database.database_url())))"
 
-# 7. Every deploy pulls new images. Remove the ones no container uses, or the disk fills up.
+# 6. Every deploy pulls new images. Remove the ones no container uses, or the disk fills up.
 sudo docker image prune -af
