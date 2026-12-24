@@ -74,14 +74,24 @@ jobs:
           name: coverage-registry-service-${{ matrix.database }}
           path: services/registry-service/htmlcov/
 
-  # Builds the image and starts it on every pull request. Only a push to main publishes it to Docker Hub.
-  registry-image:
+  # Builds each image and starts it on every pull request. Only a push to main publishes it to Docker Hub.
+  service-image:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: registry-service, port: 8000, path: /health }
+          - { service: weather-service, port: 8001, path: /health }
+          - { service: planner-service, port: 8002, path: /health }
+          - { service: frontend, port: 3000, path: /favicon.ico }  # the home page needs the other services
     env:
-      IMAGE: registry-service:${{ github.sha }}
+      SERVICE: ${{ matrix.service }}
+      IMAGE: ${{ matrix.service }}:${{ github.sha }}
+      URL: http://127.0.0.1:${{ matrix.port }}${{ matrix.path }}
     defaults:
       run:
-        working-directory: services/registry-service
+        working-directory: services/${{ matrix.service }}
 
     steps:
       - uses: actions/checkout@v7
@@ -90,19 +100,20 @@ jobs:
         run: docker build -t "$IMAGE" .
 
       - name: Run it in the background
-        run: docker run -d --name registry -p 8000:8000 "$IMAGE"
+        run: docker run -d --name app --env-file .env.example -p ${{ matrix.port }}:${{ matrix.port }} "$IMAGE"
 
-      - name: Wait up to 30 seconds for /health
+      - name: Wait up to 30 seconds for an answer
         run: |
           deadline=$((SECONDS + 30))
           while [ "$SECONDS" -lt "$deadline" ]; do
-            if curl -fsS -m 2 http://127.0.0.1:8000/health; then exit 0; fi
+            if curl -fsS -m 2 -o /dev/null "$URL"; then echo "$SERVICE is up"; exit 0; fi
             sleep 1
           done
-          echo "/health did not answer within 30 seconds"
-          docker logs registry
+          echo "$URL did not answer within 30 seconds"
+          docker logs app
           exit 1
 
+      # The commit SHA is what a deploy pins. latest is the default in compose.yaml.
       - name: Push to Docker Hub
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -110,8 +121,10 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          docker tag "$IMAGE" "$DOCKERHUB_USERNAME/$IMAGE"
-          docker push "$DOCKERHUB_USERNAME/$IMAGE"
+          for tag in "$IMAGE" "$SERVICE:latest"; do
+            docker tag "$IMAGE" "$DOCKERHUB_USERNAME/$tag"
+            docker push "$DOCKERHUB_USERNAME/$tag"
+          done
 
   # The grower's path in a real browser, against the real stack. Only Open-Meteo is faked; no AWS.
   ui-tests:
