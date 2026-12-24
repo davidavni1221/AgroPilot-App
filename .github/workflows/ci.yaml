@@ -217,3 +217,35 @@ jobs:
           python3 uv_audit_gate.py fixtures/uv-high.json
           if node npm_audit_gate.mjs fixtures/npm-critical.json; then echo "npm gate passed a critical finding"; exit 1; fi
           node npm_audit_gate.mjs fixtures/npm-high.json
+
+  # Runs only on main, after every test passed and all four images are on Docker Hub.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [api-tests, registry-tests, service-image, ui-tests, audit-python, audit-frontend, audit-gate]
+    runs-on: ubuntu-latest
+    concurrency: deploy  # two merges in a row never deploy at the same time
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Copy the compose file and the deploy script
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: compose.yaml,deploy/deploy.sh
+          target: /home/ubuntu/agropilot
+
+      - name: Deploy the AgroPilot stack
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_TAG: ${{ github.sha }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          command_timeout: 20m
+          envs: POSTGRES_PASSWORD,DOCKERHUB_USER,IMAGE_TAG
+          script: bash /home/ubuntu/agropilot/deploy/deploy.sh
